@@ -562,7 +562,9 @@ let assemble (p:prog) : exec =
     match p with
     | [] -> labels
     | elem :: rest ->
-        let new_labels = [(elem.lbl, offset)] @ labels in
+        (* Detect duplicate labels *)
+        let () = if List.mem_assoc elem.lbl labels then raise (Redefined_sym elem.lbl) in
+        let new_labels = (elem.lbl, offset) :: labels in
         let elem_size = match elem.asm with
           | Text ins_list -> List.length ins_list * 8
           | Data data_list -> List.fold_left (fun acc d ->
@@ -574,6 +576,13 @@ let assemble (p:prog) : exec =
         build_labels rest (offset + elem_size) new_labels
   in
   let labels = build_labels p 0x400000 [] in
+
+  (* Determine entry point: must be label "main" *)
+  let entry_addr =
+    match List.assoc_opt "main" labels with
+    | Some addr -> Int64.of_int addr
+    | None -> raise (Undefined_sym "main")
+  in
   
   (* Resolve labels in instructions *)
   let resolve_labels (labels:(lbl * int) list) (op:operand) : operand =
@@ -635,7 +644,7 @@ let assemble (p:prog) : exec =
   let data_bytes = List.flatten (List.map (data_to_bytes labels) data_seg) in
   
   (* Create executable *)
-  { entry = 0x400000L;  (* entry point *)
+  { entry = entry_addr;  (* entry point is address of label "main" *)
     text_pos = 0x400000L;  (* text segment starts here *)
     data_pos = Int64.add 0x400000L (Int64.of_int text_size);  (* data segment starts after text *)
     text_seg = text_bytes;
